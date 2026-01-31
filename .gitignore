@@ -1,3 +1,6 @@
 /venv
 __pycache__/
 .env
+.idea
+.DS_Store
+app/services/resources/face_recognition_model

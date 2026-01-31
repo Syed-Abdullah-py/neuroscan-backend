@@ -1,77 +1,27 @@
-import face_recognition
-import numpy as np
-from fastapi import FastAPI, UploadFile, HTTPException, status, File, Form
-from fastapi.middleware.cors import CORSMiddleware
-import io
+from fastapi import UploadFile, HTTPException, File, Form, APIRouter
 import json
-from typing import List, Optional
+from typing import List
+from app.services.face_recognition import get_face_encoding_from_upload, compare_faces
+from app.services.face_recognition import get_face_encoding_from_upload, compare_faces
+from app.dependencies import face_model
 
-app = FastAPI()
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-async def get_face_encoding_from_upload(file: UploadFile):
-    """
-    Reads an image file and returns the 128-dimensional face encoding.
-    Returns None if no face is found.
-    """
-    try:
-        contents = await file.read()
-        # Reset cursor for subsequent reads if necessary
-        await file.seek(0)
-        
-        image = face_recognition.load_image_file(io.BytesIO(contents))
-        face_encodings = face_recognition.face_encodings(image)
-        
-        if not face_encodings:
-            return None
-            
-        return face_encodings[0]
-    except Exception as e:
-        print(f"[ERROR] Error processing face: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
-
-def compare_faces(known_encoding, unknown_encoding, tolerance=0.87):
-    """
-    Compares a known face encoding against a candidate encoding.
-    """
-    if known_encoding is None or unknown_encoding is None:
-        print("[DEBUG] One of the encodings is None")
-        return False
-    
-    # Convert to numpy arrays if needed
-    known_encoding = np.array(known_encoding)
-    unknown_encoding = np.array(unknown_encoding)
-    
-    # Calculate face distance for debugging
-    face_distance = face_recognition.face_distance([known_encoding], unknown_encoding)[0]
-    
-    results = face_recognition.compare_faces([known_encoding], unknown_encoding, tolerance=tolerance)
-    return results[0], face_distance
-
-@app.post("/encode")
+router = APIRouter()
+@router.post("/encode")
 async def encode_endpoint(file: UploadFile = File(...)):
-    encoding = await get_face_encoding_from_upload(file)
+    encoding = await get_face_encoding_from_upload(file, face_model)
     if encoding is None:
         return {"error": "No face found"}
     
     # Return as list for JSON serialization
     return {"encoding": encoding.tolist()}
 
-@app.post("/recognize")
+@router.post("/recognize")
 async def recognize_endpoint(file: UploadFile = File(...), known_data: str = Form(...)):
     """
     known_data: JSON string of list of users: [{"userId": "...", "encoding": [float, ...]}, ...]
     """
-    unknown_encoding = await get_face_encoding_from_upload(file)
+    unknown_encoding = await get_face_encoding_from_upload(file, face_model)
     if unknown_encoding is None:
         return {"error": "No face found in input image"}
         
@@ -101,7 +51,7 @@ async def recognize_endpoint(file: UploadFile = File(...), known_data: str = For
     else:
         return {"match": False}
 
-@app.post("/validate-case-files")
+@router.post("/validate-case-files")
 async def validate_case_files(files: List[UploadFile] = File(...)):
     """
     Validates uploaded files for a case.
@@ -114,7 +64,6 @@ async def validate_case_files(files: List[UploadFile] = File(...)):
         JSON with "valid": boolean, "message": string, "file_count": int, "type": string
     """
     import tempfile
-    import os
     import shutil
     import zipfile
     import tarfile
